@@ -1,25 +1,10 @@
-#include <Arduino.h>
-#include <WiFi.h>
-#include <WiFiClientSecure.h>
-#include <HTTPClient.h>
-#include <ArduinoJson.h>
-#include <Adafruit_NeoPixel.h>
-#include <time.h>
-#include <math.h>
-#include "Config.h"
-
-// Requires Espressif Arduino core 3.x (uses pin-based LEDC API).
-struct BirdData {
-  int temp10 = -9999, sky = 0, pty = -1, pm10 = -1, pm25 = -1;
-  time_t weatherFetched = 0, airObserved = 0;
-  int forecastHHMM = -1;
-};
-BirdData sharedData;
-SemaphoreHandle_t dataMutex;
-Adafruit_NeoPixel pixels(PIXEL_COUNT, PIXEL_PIN, NEO_GRB + NEO_KHZ800);
-HardwareSerial screenLink(1);
-bool servoReady = false;
-
+#pragma once
+// Shared API implementation. The runtime settings below are immutable until reboot.
+#define KMA_KEY settings.kmaKey
+#define AIR_KEY settings.airKey
+#define KMA_NX settings.nx
+#define KMA_NY settings.ny
+#define AIR_STATION settings.station
 String encodeURL(const String &value) {
   const char *hex = "0123456789ABCDEF";
   String out;
@@ -141,95 +126,9 @@ bool fetchAir(BirdData &out) {
   return true;
 }
 
-void networkTask(void *) {
-  WiFi.mode(WIFI_STA);
-  WiFi.setAutoReconnect(true);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  configTzTime("KST-9", "pool.ntp.org", "time.google.com");
-  uint32_t lastAttempt = 0, retryInterval = 30000;
-  bool first = true;
-  for (;;) {
-    if (WiFi.status() == WL_CONNECTED && time(nullptr) > 1700000000 &&
-        (first || uint32_t(millis() - lastAttempt) >= retryInterval)) {
-      first = false; lastAttempt = millis();
-      BirdData next;
-      xSemaphoreTake(dataMutex, portMAX_DELAY); next = sharedData; xSemaphoreGive(dataMutex);
-      bool weatherOK = fetchWeather(next);
-      bool airOK = fetchAir(next);
-      xSemaphoreTake(dataMutex, portMAX_DELAY); sharedData = next; xSemaphoreGive(dataMutex);
-      Serial.printf("API weather=%s air=%s\n", weatherOK ? "OK" : "FAIL", airOK ? "OK" : "FAIL");
-      retryInterval = (weatherOK && airOK) ? API_INTERVAL_MS : 60000;
-    }
-    vTaskDelay(pdMS_TO_TICKS(500));
-  }
-}
 
-void servoAngle(int pin, int angle) {
-  // 1000..2000 us is a conservative pulse range; verify with your servo.
-  int us = map(constrain(angle, 0, 180), 0, 180, 1000, 2000);
-  ledcWrite(pin, uint32_t(us) * 16383UL / 20000UL);
-}
-
-BirdData demoData() {
-  BirdData d;
-  const int phase = (millis() / 8000) % 4;
-  d.temp10 = 230; d.sky = 1; d.pty = 0; d.pm10 = 20; d.pm25 = 10;
-  if (phase == 1) { d.temp10 = 195; d.sky = 4; d.pty = 1; }
-  if (phase == 2) { d.sky = 3; d.pm10 = 100; d.pm25 = 45; }
-  if (phase == 3) { d.sky = 4; d.pty = 1; d.pm10 = 100; d.pm25 = 45; }
-  d.forecastHHMM = 1200;
-  return d;
-}
-
-void setup() {
-  Serial.begin(115200);
-  screenLink.begin(9600, SERIAL_8N1, -1, TX_PIN);
-  pixels.begin(); pixels.setBrightness(PIXEL_BRIGHTNESS); pixels.clear(); pixels.show();
-  if (ENABLE_SERVOS) {
-    bool left = ledcAttach(LEFT_PIN, 50, 14);
-    bool right = ledcAttach(RIGHT_PIN, 50, 14);
-    servoReady = left && right;
-    if (left) servoAngle(LEFT_PIN, LEFT_CENTER);
-    if (right) servoAngle(RIGHT_PIN, RIGHT_CENTER);
-    if (!servoReady) Serial.println("Servo PWM setup failed");
-  }
-  dataMutex = xSemaphoreCreateMutex();
-  if (!dataMutex) { Serial.println("Mutex allocation failed"); while (true) delay(1000); }
-  if (!DEMO_MODE && xTaskCreate(networkTask, "API", 12288, nullptr, 1, nullptr) != pdPASS)
-    Serial.println("API task allocation failed");
-}
-
-void loop() {
-  BirdData d;
-  if (DEMO_MODE) d = demoData();
-  else { xSemaphoreTake(dataMutex, portMAX_DELAY); d = sharedData; xSemaphoreGive(dataMutex); }
-  time_t now = time(nullptr);
-  long weatherAge = DEMO_MODE ? 0 : (d.weatherFetched ? max(0L, long(now - d.weatherFetched)) : -1);
-  long airAge = DEMO_MODE ? 0 : (d.airObserved ? max(0L, long(now - d.airObserved)) : -1);
-  bool weatherValid = weatherAge >= 0 && weatherAge <= 1800;
-  bool airValid = airAge >= 0 && airAge <= 10800;
-  bool badAir = airValid && (d.pm10 >= 81 || d.pm25 >= 36);
-  static uint32_t lastServo = 0, lastSend = 0, lastColor = 0xFFFFFFFF;
-  if (servoReady && uint32_t(millis() - lastServo) >= 20) {
-    lastServo = millis();
-    // Two seconds of flapping followed by three seconds of rest.
-    int offset = 0;
-    uint32_t phase = millis() % 5000;
-    if (badAir && phase < 2000) offset = lround(WING_AMPLITUDE * sinf(phase * 2 * PI / 1000));
-    servoAngle(LEFT_PIN, LEFT_CENTER + offset);
-    servoAngle(RIGHT_PIN, RIGHT_CENTER - offset);
-  }
-  uint32_t color = !weatherValid ? pixels.Color(40, 0, 40) :
-    d.pty > 0 ? pixels.Color(0, 0, 255) :
-    d.sky == 1 ? pixels.Color(255, 0, 0) : pixels.Color(100, 100, 100);
-  if (color != lastColor) {
-    lastColor = color; pixels.fill(color); pixels.show();
-  }
-  if (uint32_t(millis() - lastSend) >= 1000) {
-    lastSend = millis();
-    screenLink.printf("W,1,%d,%d,%d,%d,%d,%d,%ld,%ld,%d\n",
-      DEMO_MODE ? 1 : 0, d.temp10, d.sky, d.pty, d.pm10, d.pm25,
-      weatherAge, airAge, d.forecastHHMM);
-  }
-  delay(5);
-}
+#undef KMA_KEY
+#undef AIR_KEY
+#undef KMA_NX
+#undef KMA_NY
+#undef AIR_STATION
