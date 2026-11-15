@@ -1,9 +1,9 @@
 #pragma once
-constexpr char WIFI_SSID[] = "YOUR_WIFI";
-constexpr char WIFI_PASSWORD[] = "YOUR_PASSWORD";
-// Paste data.go.kr DECODING keys here, not URL-encoded keys.
-constexpr char KMA_KEY[] = "YOUR_DECODING_KEY";
-constexpr char AIR_KEY[] = "YOUR_DECODING_KEY";
+#include "PrivateDefaults.h"
+constexpr const char *WIFI_SSID = LOCAL_WIFI_SSID;
+constexpr const char *WIFI_PASSWORD = LOCAL_WIFI_PASSWORD;
+constexpr const char *KMA_KEY = LOCAL_KMA_KEY;
+constexpr const char *AIR_KEY = LOCAL_AIR_KEY;
 constexpr int KMA_NX = 59;  // Im-dong, Buk-gu, Gwangju.
 constexpr int KMA_NY = 74;
 constexpr char AIR_STATION[] = "운암동";  // Exact AirKorea station name.

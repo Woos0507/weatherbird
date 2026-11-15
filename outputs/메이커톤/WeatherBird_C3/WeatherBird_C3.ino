@@ -9,9 +9,12 @@
 #include <Adafruit_ST7735.h>
 #include <Adafruit_NeoPixel.h>
 #include <time.h>
+#include "Clock.h"
+WeatherClock weatherClock;
 #include "Model.h"
 #include "Logic.h"
 #include "UserSettings.h"
+#include "PrivateDefaults.h"
 #include "Dashboard.h"
 
 struct Settings {
@@ -48,6 +51,13 @@ void loadSettings() {
     settings.count = constrain(doc["count"] | DEFAULT_PIXEL_COUNT, 1, 64);
     settings.brightness = constrain(doc["brightness"] | 25, 1, 64);
   }
+  // Saved web settings take priority; empty values fall back to local Secrets.h.
+  if (settings.ssid.isEmpty()) {
+    settings.ssid = LOCAL_WIFI_SSID;
+    settings.password = LOCAL_WIFI_PASSWORD;
+  }
+  if (settings.kmaKey.isEmpty()) settings.kmaKey = LOCAL_KMA_KEY;
+  if (settings.airKey.isEmpty()) settings.airKey = LOCAL_AIR_KEY;
   demoMode = storage.getBool("demo", true);
 }
 
@@ -59,6 +69,7 @@ void apiTask(void *) {
   uint32_t lastAttempt = 0, interval = 60000;
   bool first = true;
   for (;;) {
+    weatherClock.tick();
     bool demo, requested;
     xSemaphoreTake(stateMutex, portMAX_DELAY);
     demo = demoMode; requested = refreshRequested;
@@ -297,7 +308,7 @@ void setup() {
   WiFi.softAP(apName.c_str(),AP_PASSWORD);
   WiFi.setAutoReconnect(true);
   if (!settings.ssid.isEmpty()) WiFi.begin(settings.ssid.c_str(),settings.password.c_str());
-  configTzTime("KST-9","pool.ntp.org","time.google.com");
+  weatherClock.begin();
   startWeb();
   apiTaskReady = xTaskCreate(apiTask,"weather-api",12288,nullptr,1,nullptr) == pdPASS;
   if (!apiTaskReady) setNetworkMessage("API task allocation failed");

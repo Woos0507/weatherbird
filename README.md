@@ -1,5 +1,11 @@
 # WeatherBird
 
+현재 시연은 **ESP32 네트워크 없는 한글 4화면 순환 버전**입니다.
+시계 → 맑음 → 비 → 구름을 7초씩 표시하며, 시계는 10:21 고정 예시입니다.
+`outputs/메이커톤/WeatherBird_Offline_C3/WeatherBird_Offline_C3.ino`를 업로드하세요.
+[오프라인 실행 안내](outputs/메이커톤/WeatherBird_Offline_C3/README.md)
+
+
 ESP32-C3 Super Mini 하나로 작동하는 날씨 알림 장치입니다.
 
 - 1.8인치 128×160 ST7735S TFT

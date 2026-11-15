@@ -4,6 +4,8 @@
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
 #include <time.h>
+#include "Clock.h"
+WeatherClock weatherClock;
 #include <math.h>
 #include "Config.h"
 struct BirdData {
@@ -136,11 +138,12 @@ bool fetchAir(BirdData &out) {
 void setup() {
   Serial.begin(115200); delay(1000);
   WiFi.mode(WIFI_STA); WiFi.setAutoReconnect(true); WiFi.begin(WIFI_SSID,WIFI_PASSWORD);
-  configTzTime("KST-9", "pool.ntp.org", "time.google.com");
+  weatherClock.begin();
   Serial.println("API TEST: Im-dong grid 59,74 / Unam-dong air station");
   Serial.println("Set Wi-Fi and BOTH data.go.kr DECODING keys in Config.h");
 }
 void loop() {
+  weatherClock.tick();
   static uint32_t lastPoll = 0, interval = 60000;
   static bool first = true;
   if (WiFi.status()!=WL_CONNECTED || time(nullptr)<1700000000) {
